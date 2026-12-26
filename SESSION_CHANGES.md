@@ -22,9 +22,11 @@
 
 ## 🔴 进行中（有人正在改这些文件，不要动）
 
+## ✅ 已提交
+
 ### 2026-12-26 · 经用户确认收口经验回放测试与交易所探针
 
-**状态**：已提交 `1f37398`（本地协作记录已收口）
+**状态**：已提交并推送至 `chore/sync-upstream-20261003`（功能提交 `1f37398`）
 
 #### 写入范围
 - `tests/unit/test_experience_natural_loop.py`
@@ -32,15 +34,13 @@
 - `tests/js/probe_exchange_stateful.py`
 - `tests/js/probe_exchange_switch.py`
 - `web/Dockerfile.overlay`
-- `SESSION_CHANGES.md`
+- `CHANGELOG.md` / `SESSION_CHANGES.md`
 
 #### 接口变更
 无；测试补充经验回放视窗/判定 marker 回归，三个探针用于真实浏览器联动复核，overlay Dockerfile 复用已装依赖的基础镜像。
 
 #### 冲突风险 ⚠️
-以上 5 个文件原先标注为未提交；本次已获得用户对全部 5 个文件提交和推送的明确授权。提交时远端基线与本地一致。
-
-## ✅ 已提交
+以上 5 个文件原先标注为未提交；本次已获得用户对全部 5 个文件提交和推送的明确授权。已验证 origin 分支与本地 HEAD 完全一致。
 
 ### 2026-10-16 · 合并上游 main + 固化为镜像 + 修「测试污染 config/settings.json」
 
