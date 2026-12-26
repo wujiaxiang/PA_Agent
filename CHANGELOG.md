@@ -4,6 +4,18 @@
 
 ---
 
+## 2026-12-26
+
+### 38. 补强经验回放回归与交易所切换复核工具
+
+- **目标**：防止经验回放视窗再次把历史锚点夹到图表最左侧，或因毫秒/秒单位混淆漏画结算箭头；保留真实浏览器联动问题的可复核探针。
+- **改动**：扩充经验自然闭环测试，覆盖绝对逻辑索引、不同周期换算、入场/判定点同窗和 win/loss marker；新增三个 Playwright 探针检查交易所切换失败、正确选择与状态化游标路径。
+- **部署辅助**：新增 `web/Dockerfile.overlay`，从现有 `pa-agent-web:latest` 继承已安装依赖，仅覆盖应用文件，供本机 AppArmor 限制场景使用。
+- **验证**：`.venv/bin/pytest -ra tests/unit/test_experience_natural_loop.py`（22 passed, 1 skipped, 2 warnings in 5.00s）；三个探针通过 Python 语法编译检查。真实浏览器探针未在本轮执行。
+- **文件**：`tests/unit/test_experience_natural_loop.py`、`tests/js/probe_exchange_fail.py`、`tests/js/probe_exchange_stateful.py`、`tests/js/probe_exchange_switch.py`、`web/Dockerfile.overlay`
+
+---
+
 ## 2026-10-17
 
 ### 37. 补提交 `chart.js`，修复经验回放入场/离场箭头不可见（#36 的连带事故）

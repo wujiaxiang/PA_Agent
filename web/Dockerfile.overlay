@@ -1,0 +1,21 @@
+# 代码覆盖层镜像 —— 只 COPY 应用代码，继承已装好依赖的基镜像。
+#
+# 为什么不用 web/Dockerfile：本机 AppArmor 拒绝 dockerd 加载 docker-default
+# profile（"Unable to replace docker-default. Permission denied"），导致
+# **任何** RUN 步骤都在容器初始化阶段失败 —— 连 `mkdir` 都跑不了：
+#   runc run failed: unable to apply apparmor profile
+# git 与 fonts-noto-cjk 是 4 天前基镜像就装好的、并未变过，因此直接继承基镜像，
+# 把 RUN 层全部跳过。
+#
+# 目录（records/logs/trade_records/config）在基镜像里已由 bind mount 提供，
+# 不需要 mkdir。
+#
+# ⚠️ 依赖一旦需要变更，必须回 web/Dockerfile 在 AppArmor 正常的机器上重建。
+FROM pa-agent-web:latest
+WORKDIR /app
+COPY pa_agent/ ./pa_agent/
+COPY prompt_engineering/ ./prompt_engineering/
+COPY tools/ ./tools/
+COPY scripts/ ./scripts/
+COPY web/ ./web/
+CMD ["uvicorn", "web.server:app", "--host", "0.0.0.0", "--port", "8000"]

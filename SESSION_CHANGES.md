@@ -22,6 +22,24 @@
 
 ## 🔴 进行中（有人正在改这些文件，不要动）
 
+### 2026-12-26 · 经用户确认收口经验回放测试与交易所探针
+
+**状态**：进行中（用户明确授权把此前保留的 5 个文件纳入提交并推送）
+
+#### 写入范围
+- `tests/unit/test_experience_natural_loop.py`
+- `tests/js/probe_exchange_fail.py`
+- `tests/js/probe_exchange_stateful.py`
+- `tests/js/probe_exchange_switch.py`
+- `web/Dockerfile.overlay`
+- `SESSION_CHANGES.md`
+
+#### 接口变更
+无；测试补充经验回放视窗/判定 marker 回归，三个探针用于真实浏览器联动复核，overlay Dockerfile 复用已装依赖的基础镜像。
+
+#### 冲突风险 ⚠️
+以上 5 个文件原先标注为未提交；本次已获得用户对全部 5 个文件提交和推送的明确授权。提交前仍须核对完整暂存范围和远端分支状态。
+
 ## ✅ 已提交
 
 ### 2026-10-16 · 合并上游 main + 固化为镜像 + 修「测试污染 config/settings.json」

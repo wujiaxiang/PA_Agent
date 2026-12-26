@@ -721,3 +721,131 @@ def test_symbol_switch_clears_experience_overlay():
     assert "isExperienceReplay" in code, "切品种未退出经验回放模式"
     assert re.search(r"if \(isExperienceReplay\)[\s\S]{0,200}setDataMode\('live'\)", code), \
         "切品种后没有把模式切回实时"
+
+
+def test_viewport_range_is_absolute_not_relative():
+    """点经验记录后 K 线必须跳到入场点附近，而不是夹到最左边。
+
+    `setVisibleLogicalRange` 的索引是**从最老那根算起的绝对位置**；
+    `logicalOffsetFrom` 给的是**相对最新那根**的偏移（历史记录为负）。
+    此前直接 `Math.max(0, off - 10)` —— 48 根前的记录 off = -48，
+    `from` 被夹成 0，视窗跳到最老的 80 根，入场点完全不在视野里。
+    """
+    src = _chart_js()
+    table = _extract(src, r"const TF_SECONDS = \{.*?\};")
+    helper = _extract(src, r"function logicalOffsetFrom\(.*?\n\}")
+    fn = _extract(src, r"function experienceViewportRange\(.*?\n\}")
+    got = _node(table + "\n" + helper + "\n" + fn + """
+      const n = 300;
+      const newest = 1791590400;                 // 最新那根的秒
+      const anchor = newest - 48 * 3600;         // 48 根（1h）之前
+      console.log(JSON.stringify({
+        '1h_48根前': experienceViewportRange(anchor, newest, n, '1h'),
+        '4小时_按5m': experienceViewportRange(newest - 4 * 3600, newest, n, '5m'),
+        '锚点在范围外': experienceViewportRange(newest - 400 * 3600, newest, n, '1h'),
+        '无锚点': experienceViewportRange(0, newest, n, '1h'),
+        '判定在入场后40根': experienceViewportRange(newest - 100 * 3600, newest, n, '1h', newest - 60 * 3600),
+      }));
+    """)
+    r = got["1h_48根前"]
+    # 用相对偏移时 48 根前的记录算出 -48 → 越界 → 返回 None。这条断言必须带
+    # 原因，否则反向验证时看到的是「NoneType 不可下标」，看不出为什么错。
+    assert r is not None, \
+        "锚点被算成负索引 → 函数返回 None —— 说明用的是相对偏移而不是绝对索引"
+    assert r["idx"] == 251, f"绝对索引应是 299-48=251，实际 {r['idx']}"
+    assert r["from"] == 241 and r["to"] == 281
+    # 这条才是被测行为：写死相对偏移时 from 被夹成 0，画面跳到最老的 80 根
+    assert r["from"] > 0, "from 被夹到 0 —— 视窗跳到最左边，入场点不在视野里"
+
+    # 周期必须真的参与换算
+    r5 = got["4小时_按5m"]
+    assert r5["idx"] == 299 - 48, "4 小时的 5m bar 是 48 根，不是 4 根"
+
+    # 锚点落在数据范围外：不硬夹到边界（会退化成两三根超宽 K 线）
+    assert got["锚点在范围外"] is None
+    assert got["无锚点"] is None
+
+    # 判定发生在几十根之后时，视窗必须把它一起装进来 —— 否则箭头在视野外，
+    # 用户看到入场箭头却看不到结论
+    r100 = got["判定在入场后40根"]
+    assert r100["idx"] == 199
+    # 判定那根在 idx 239 —— 只按入场点画固定宽度（199+30=229）就把它留在视野外
+    assert r100["to"] >= 239, f"判定那根（idx 239）没被装进视窗，to={r100['to']}"
+    assert r100["from"] == 189
+
+
+def test_app_calls_viewport_range_with_bar_count():
+    """app.js 必须真的调用它并把 bar 数传进去 —— 只查标识符不算。"""
+    import pathlib
+    import re
+
+    src = (pathlib.Path(__file__).resolve().parents[2]
+           / "web" / "static" / "js" / "app.js").read_text(encoding="utf-8")
+    m = re.search(r"const anchor = Number\(rec\.entry_ts_open_ms \|\| 0\);[\s\S]{0,900}?\n          \}", src)
+    assert m, "找不到经验回放的视窗定位代码块"
+    code = "\n".join(l.split("//")[0] for l in m.group(0).splitlines())
+    assert "window.experienceViewportRange(" in code, "没有调用视窗函数"
+    assert "barCount" in code, "没把 bar 数传进去 —— 没有 bar 数就算不出绝对索引"
+    assert "setVisibleLogicalRange" in code, "没有真正设置视窗"
+    # 旧的错误写法：把相对偏移当绝对索引
+    assert "Math.max(0, off - 10)" not in code, "仍在用相对偏移当绝对索引"
+
+
+def test_win_and_loss_arrow_drawn_on_resolved_bar():
+    """判定那根 K 线必须有箭头 —— 跑真实 `setExperienceReplay`，只桩协作者。
+
+    这条抓的是「毫秒当秒用」：`_hasBarAt` 收到的是秒，如果调用点把毫秒传进去
+    （1790870400000 vs 1790870400），`bars.has(sec)` 选不中，marker 被静默丢弃，
+    图上就没有箭头。后端单测验的是「库里有这个字段」，看不出图上有没有箭头。
+    """
+    src = _chart_js()
+    fn = _extract(src, r"function setExperienceReplay\(.*?\n\}")
+    harness = """
+    const MARKER_SRC = {SEQ:'seq', EXP:'exp', DIR:'dir'};
+    const state = {markers: [], priceLines: []};
+    function _getOverlayState() { return state; }
+    function _dropMarkers(st, s) { return st.markers.filter(m => m.__src !== s); }
+    function _keepOnlyMarkers(st, s) { return st.markers.filter(m => m.__src === s); }
+    function _applyMarkers() {}
+    function _clearPriceLines() {}
+    function clearTradeLegend() {}
+    function clearExperienceLegend() {}
+    function _renderExperienceLegend(e, l, il, d, em, xm, er, xr) {
+        global.__legend = {entryMarked: em, exitMarked: xm, entryReason: er, exitReason: xr};
+    }
+    const bars = new Set();                       // 真实 bar（秒）
+    function _hasBarAt(series, sec) { return bars.has(sec); }
+    """
+    got = _node(harness + fn + """
+      const out = [];
+      for (const rec of [
+        {status:'loss', entry_ts_open_ms:1791561600000, resolved_ts_open_ms:1791568800000},
+        {status:'win',  entry_ts_open_ms:1791401400000, resolved_ts_open_ms:1791466200000},
+        {status:'loss', entry_ts_open_ms:1791315000000, resolved_ts_open_ms:0},
+      ]) {
+        state.markers = [];
+        bars.clear();
+        for (const ms of [rec.entry_ts_open_ms, rec.resolved_ts_open_ms]) {
+          if (ms > 0) bars.add(Math.floor(ms / 1000));
+        }
+        setExperienceReplay({createPriceLine: () => ({})}, rec);
+        out.push({status: rec.status,
+                  markers: state.markers.map(m => ({t: m.time, shape: m.shape, src: m.__src})),
+                  legend: global.__legend});
+      }
+      console.log(JSON.stringify(out));
+    """)
+
+    loss, win, noanchor = got
+    assert len(loss["markers"]) == 2, "亏损记录只画了入场箭头，判定那根没有箭头"
+    assert loss["markers"][1]["shape"] == "arrowDown", "亏损判定箭头方向不对"
+    assert loss["markers"][1]["t"] == 1791568800, "判定箭头指的不是出场那根"
+    assert loss["markers"][0]["src"] == "exp", "marker 必须归属经验回放，否则清不干净"
+
+    assert len(win["markers"]) == 2, "盈利记录只画了入场箭头"
+    assert win["markers"][1]["shape"] == "arrowUp", "盈利判定箭头方向不对"
+
+    # 「字段为空」和「不在窗口内」是两件事，图例必须说清楚是哪一种
+    assert noanchor["legend"]["exitMarked"] is False
+    assert "没有判定 K 线锚点" in noanchor["legend"]["exitReason"], \
+        "字段为空却报「不在当前范围内」—— 用户会以为数据在、只是没画"
